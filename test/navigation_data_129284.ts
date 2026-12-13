@@ -31,8 +31,9 @@ describe('Navigation data 129284', function () {
     app.providerStatistics = []
     app.debug = () => {}
     // A bare server app lacks the plugin app's data access. The conversion
-    // reads the calculated values from the Signal K tree and the destination
-    // from the Course API, so provide both as the plugin app would.
+    // reads the calculated values from a subscription and the Signal K tree,
+    // and the destination from the Course API, so provide the tree and the
+    // Course API as the plugin app would.
     app.getSelfPath = (aPath: string) => _.get(app.signalk.self, aPath)
     app.courseApi = {
       getCourse: async () => ({
@@ -123,12 +124,14 @@ describe('Navigation data 129284', function () {
     fields['Distance to Waypoint'].should.equal(1000)
     fields['Bearing, Position to Destination Waypoint'].should.equal(1.23)
 
-    // Values that stop coming expire as the tree's do
-    clock.tick(15000)
-    await flush()
+    // Sent every second while the values are fresh; values that stop coming
+    // expire as the tree's do
+    const before = navigationData().length
+    await clock.tickAsync(8000)
+    navigationData().length.should.be.greaterThan(before)
+    await clock.tickAsync(2000)
     const count = navigationData().length
-    clock.tick(3000)
-    await flush()
+    await clock.tickAsync(3000)
     navigationData().length.should.equal(count)
     sk2n2k.stop()
   })

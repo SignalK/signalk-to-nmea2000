@@ -15,6 +15,7 @@ import type { PluginOptions } from '../schema'
 import { App, Plugin, Conversion } from '../types'
 import { withPriority } from '../pgn'
 import { routeId } from '../routeId'
+import { CalcValues, calcValuesOf, latestCalcValues } from '../calcValues'
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { courseOrigin } = require('../nmea2000Source')
 
@@ -46,61 +47,6 @@ function leafTimestamp(update: any): number | undefined {
     if (!Number.isNaN(parsed)) return parsed
   }
   return undefined
-}
-
-const CALC_VALUES = 'navigation.course.calcValues'
-
-type CalcValues = Record<string, { value: unknown; timestamp: string }>
-
-// The latest calculated course values, from a subscription. A course provider
-// such as @signalk/course-provider sends them as Signal K v2 deltas, which
-// subscriptions get but the server keeps out of the tree that getSelfPath
-// reads. Each is kept as the tree keeps a leaf, with its update's timestamp,
-// so that it expires the same way.
-function latestCalcValues(): { values: CalcValues; conversion: Conversion } {
-  const values: CalcValues = {}
-  const prefix = `${CALC_VALUES}.`
-  return {
-    values,
-    conversion: {
-      sourceType: 'subscription',
-      context: 'vessels.self',
-      keys: [`${CALC_VALUES}.*`],
-      // Sends nothing, so it takes every update, as the tree does; a course
-      // from NMEA 2000 is withheld by its origin instead
-      preventsNmea2000Echo: true,
-      callback: (delta: {
-        updates?: {
-          timestamp?: string
-          values?: { path: string; value: unknown }[]
-        }[]
-      }) => {
-        ;(delta.updates || []).forEach((update) => {
-          const timestamp = update.timestamp ?? new Date().toISOString()
-          ;(update.values || []).forEach(({ path, value }) => {
-            if (path.startsWith(prefix))
-              values[path.slice(prefix.length)] = { value, timestamp }
-          })
-        })
-        return null
-      },
-      tests: [
-        {
-          input: [
-            {
-              updates: [
-                {
-                  $source: 'course-provider',
-                  values: [{ path: `${CALC_VALUES}.distance`, value: 1000 }]
-                }
-              ]
-            }
-          ],
-          expected: []
-        }
-      ]
-    }
-  }
 }
 
 // A value from a Signal K tree node, or undefined once it is stale.
@@ -221,12 +167,9 @@ async function navigationData(
   // destination there is no navigation data to send.
   if (!course?.nextPoint?.position) return null
 
-  // The tree has the values sent as v1 deltas, and those from before the
-  // subscription started; the subscription's are the latest. The course
-  // notifications are read as one subtree, rather than a call per path. A
-  // calculated value that has stopped updating is dropped: the server's
+  // A calculated value that has stopped updating is dropped: the server's
   // meta.timeout handling is off by default, so its age is checked here.
-  const calcValues = { ...(app.getSelfPath(CALC_VALUES) || {}), ...latest }
+  const calcValues = calcValuesOf(app, latest)
   const distance = freshValue(
     calcValues.distance,
     navigationDataCalcValueTimeout
@@ -250,6 +193,7 @@ async function navigationData(
     navigationDataCalcValueTimeout
   )
   // A course notification counts while it is raised; the provider clears it.
+  // The notifications are read as one subtree, rather than a call per path.
   const courseNotifications =
     app.getSelfPath('notifications.navigation.course') || {}
   const ace = courseNotifications.arrivalCircleEntered?.value
@@ -441,8 +385,8 @@ module.exports = (app: App, plugin: Plugin): Conversion[] => {
 
         return [
           {
-            // The values are read from the tree per tick and expired by age, so a
-            // calculated value that has stopped updating is not sent forever.
+            // The values are read per tick and expired by age, so a calculated
+            // value that has stopped updating is not sent forever.
             interval: 1000,
             sourceType: 'timer',
             withheld: origin.withheld,
