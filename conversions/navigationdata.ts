@@ -15,6 +15,7 @@ import type { PluginOptions } from '../schema'
 import { App, Plugin, Conversion } from '../types'
 import { withPriority } from '../pgn'
 import { routeId } from '../routeId'
+import { CalcValues, calcValuesOf, latestCalcValues } from '../calcValues'
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { courseOrigin } = require('../nmea2000Source')
 
@@ -155,19 +156,20 @@ let sid129284 = 0
 
 // Navigation data of the active course as a 129284 message, or null without an
 // active destination. The destination comes from the Course API and the
-// calculated values from the Signal K tree, so that the same data can be sent
-// by the timer and by a course change.
-async function navigationData(app: App): Promise<PGN_129284[] | null> {
+// calculated values from a subscription or the Signal K tree, so that the same
+// data can be sent by the timer and by a course change.
+async function navigationData(
+  app: App,
+  latest: CalcValues = {}
+): Promise<PGN_129284[] | null> {
   const course = await app.courseApi.getCourse()
   // The Course API returns an object even when no course is active; without a
   // destination there is no navigation data to send.
   if (!course?.nextPoint?.position) return null
 
-  // The calculated values and the course notifications are each read as one
-  // subtree, rather than a call per path. A calculated value that has stopped
-  // updating is dropped: the server's meta.timeout handling is off by default,
-  // so its age is checked here.
-  const calcValues = app.getSelfPath('navigation.course.calcValues') || {}
+  // A calculated value that has stopped updating is dropped: the server's
+  // meta.timeout handling is off by default, so its age is checked here.
+  const calcValues = calcValuesOf(app, latest)
   const distance = freshValue(
     calcValues.distance,
     navigationDataCalcValueTimeout
@@ -191,6 +193,7 @@ async function navigationData(app: App): Promise<PGN_129284[] | null> {
     navigationDataCalcValueTimeout
   )
   // A course notification counts while it is raised; the provider clears it.
+  // The notifications are read as one subtree, rather than a call per path.
   const courseNotifications =
     app.getSelfPath('notifications.navigation.course') || {}
   const ace = courseNotifications.arrivalCircleEntered?.value
@@ -352,6 +355,7 @@ module.exports = (app: App, plugin: Plugin): Conversion[] => {
           app,
           options?.navigationdata?.allowNmea2000Sources
         )
+        const calcValues = latestCalcValues()
 
         // The timer and a course change both send through here. A course change
         // just before a timer tick must not put two 129284s on the bus in the
@@ -371,7 +375,7 @@ module.exports = (app: App, plugin: Plugin): Conversion[] => {
             return null
           inFlight = true
           try {
-            const pgns = await navigationData(app)
+            const pgns = await navigationData(app, calcValues.values)
             if (pgns != null && onCourseChange) lastChangeSentAt = Date.now()
             return pgns
           } finally {
@@ -381,8 +385,8 @@ module.exports = (app: App, plugin: Plugin): Conversion[] => {
 
         return [
           {
-            // The values are read from the tree per tick and expired by age, so a
-            // calculated value that has stopped updating is not sent forever.
+            // The values are read per tick and expired by age, so a calculated
+            // value that has stopped updating is not sent forever.
             interval: 1000,
             sourceType: 'timer',
             withheld: origin.withheld,
@@ -520,7 +524,8 @@ module.exports = (app: App, plugin: Plugin): Conversion[] => {
               }
             ]
           },
-          origin.conversion
+          origin.conversion,
+          calcValues.conversion
         ]
       }
     },

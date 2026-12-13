@@ -7,6 +7,7 @@ import {
 } from '@canboat/ts-pgns'
 import type { PluginOptions } from '../schema'
 import { App, Plugin, Conversion } from '../types'
+import { CalcValues, calcValuesOf, latestCalcValues } from '../calcValues'
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { courseOrigin } = require('../nmea2000Source')
 
@@ -51,16 +52,17 @@ function freshValue(node: any, timeout?: number): any {
 }
 
 // Raymarine waypoint information (130848), or null without a destination. The
-// calculated values are read from the Signal K tree and the destination from
-// the Course API, so the same data can be sent by the timer and by a course
-// change.
+// calculated values are read from a subscription or the Signal K tree and the
+// destination from the Course API, so the same data can be sent by the timer
+// and by a course change.
 async function raymarineRouteWP(
-  app: App
+  app: App,
+  latest: CalcValues = {}
 ): Promise<PGN_130848_SeatalkWaypointInformation[] | null> {
   const course = await app.courseApi.getCourse()
   if (!course?.nextPoint) return null
 
-  const calcValues = app.getSelfPath('navigation.course.calcValues') || {}
+  const calcValues = calcValuesOf(app, latest)
   const distance = freshValue(calcValues.distance, raymarineCalcValueTimeout)
   // Without a distance the frame would go out empty every second; wait for the
   // calculated values to be available and fresh.
@@ -98,15 +100,17 @@ async function raymarineRouteWP(
 }
 
 // Raymarine current and next waypoint information (130918), or null without a
-// destination. Like 130848, the calculated values and vessel position are read
-// from the tree, so the timer and a course change share the same worker.
+// destination. Like 130848, the calculated values are read from a subscription
+// or the tree and the vessel position from the tree, so the timer and a course
+// change share the same worker.
 async function raymarineRouteInfo(
-  app: App
+  app: App,
+  latest: CalcValues = {}
 ): Promise<PGN_130918_SeatalkRouteInformation[] | null> {
   const course = await app.courseApi.getCourse()
   if (!course?.nextPoint) return null
 
-  const calcValues = app.getSelfPath('navigation.course.calcValues') || {}
+  const calcValues = calcValuesOf(app, latest)
   const distance = freshValue(calcValues.distance, raymarineCalcValueTimeout)
   const bearingTrue = freshValue(
     calcValues.bearingTrue,
@@ -209,13 +213,17 @@ module.exports = (app: App, plugin: Plugin): Conversion[] => {
           app,
           options?.RAYMARINENAV?.allowNmea2000Sources
         )
+        const calcValues = latestCalcValues()
 
         // A timer and a course change both send through a rate-limited sender,
         // so a change just before a timer tick cannot put two of the same PGN on
         // the bus in the same second. A send that produces nothing does not
         // count.
         function rateLimited(
-          worker: (app: App) => Promise<RaymarinePgn[] | null>
+          worker: (
+            app: App,
+            latest: CalcValues
+          ) => Promise<RaymarinePgn[] | null>
         ) {
           let lastSentAt = 0
           let lastChangeSentAt = 0
@@ -233,7 +241,7 @@ module.exports = (app: App, plugin: Plugin): Conversion[] => {
             if (now - since < raymarineOnChangeMinInterval) return null
             inFlight = true
             try {
-              const pgns = await worker(app)
+              const pgns = await worker(app, calcValues.values)
               if (pgns != null) {
                 const sentAt = Date.now()
                 lastSentAt = sentAt
@@ -278,8 +286,8 @@ module.exports = (app: App, plugin: Plugin): Conversion[] => {
 
         return [
           {
-            // The values are read from the tree per tick, so that a value the
-            // server has nulled as stale is not sent forever.
+            // The values are read per tick and expired by age, so that a value
+            // that has stopped updating is not sent forever.
             interval: 1000,
             sourceType: 'timer',
             withheld: origin.withheld,
@@ -418,7 +426,8 @@ module.exports = (app: App, plugin: Plugin): Conversion[] => {
               }
             ]
           },
-          origin.conversion
+          origin.conversion,
+          calcValues.conversion
         ]
       }
     }
