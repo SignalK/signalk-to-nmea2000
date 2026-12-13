@@ -76,17 +76,80 @@ describe('Navigation data 129284', function () {
     last['Destination Longitude'].should.equal(-75.487264)
     sk2n2k.stop()
   })
+
+  it('sends the course values that come as v2 deltas', async function () {
+    const app = new Server().app
+    app.providerStatistics = []
+    app.debug = () => {}
+    app.getSelfPath = (aPath: string) => _.get(app.signalk.self, aPath)
+    app.courseApi = {
+      getCourse: async () => ({
+        nextPoint: {
+          type: 'Location',
+          position: { latitude: 32.0631296, longitude: -75.487264 }
+        }
+      })
+    }
+    const sent: any[] = []
+    const parser = new FromPgn({ useCamel: false })
+    app.on('nmea2000out', (line: string) => sent.push(parser.parseString(line)))
+    const navigationData = () => sent.filter((p) => p.pgn === 129284)
+
+    const sk2n2k = new Sk2n2K(app)
+    sk2n2k.start({ navigationdata: { enabled: true } })
+
+    // @signalk/course-provider sends the calculated values as v2 deltas,
+    // which the server keeps out of the tree
+    send(
+      app,
+      {
+        'navigation.course.calcValues.distance': 1000,
+        'navigation.course.calcValues.bearingTrue': 1.23,
+        'navigation.course.calcValues.bearingTrackTrue': 3.1,
+        'navigation.course.calcValues.velocityMadeGood': 4
+      },
+      'v2'
+    )
+    clock.tick(20)
+    await flush()
+    chai
+      .expect(app.getSelfPath('navigation.course.calcValues'))
+      .to.equal(undefined)
+
+    clock.tick(1000)
+    await flush()
+    navigationData().length.should.be.greaterThan(0)
+    const fields = navigationData().pop().fields
+    fields['Distance to Waypoint'].should.equal(1000)
+    fields['Bearing, Position to Destination Waypoint'].should.equal(1.23)
+
+    // Values that stop coming expire as the tree's do
+    clock.tick(15000)
+    await flush()
+    const count = navigationData().length
+    clock.tick(3000)
+    await flush()
+    navigationData().length.should.equal(count)
+    sk2n2k.stop()
+  })
 })
 
 // Output is emitted from promise callbacks
 const flush = () => new Promise((resolve) => setImmediate(resolve))
 
-function send(app: any, values: Record<string, unknown>) {
-  app.handleMessage('testInput', {
-    updates: [
-      {
-        values: Object.entries(values).map(([path, value]) => ({ path, value }))
-      }
-    ]
-  })
+function send(app: any, values: Record<string, unknown>, skVersion?: string) {
+  app.handleMessage(
+    'testInput',
+    {
+      updates: [
+        {
+          values: Object.entries(values).map(([path, value]) => ({
+            path,
+            value
+          }))
+        }
+      ]
+    },
+    skVersion
+  )
 }
