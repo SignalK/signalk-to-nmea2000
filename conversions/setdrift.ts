@@ -1,5 +1,6 @@
 import { PGN_129291, DirectionReference } from '@canboat/ts-pgns'
 import { App, Plugin, Conversion } from '../types'
+import { angle0To2Pi } from '../angles'
 import { NAVIGATION_TIMEOUT } from '../timeouts'
 
 // NMEA 2000 (129291, 130577) and NMEA 0183 (VDR) sources write the current
@@ -56,7 +57,7 @@ module.exports = (app: App, plugin: Plugin): Conversion => {
       }
       return [
         new PGN_129291({
-          set,
+          set: angle0To2Pi(set),
           drift: values.drift,
           setReference
         })

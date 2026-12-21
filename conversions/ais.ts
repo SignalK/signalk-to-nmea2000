@@ -6,6 +6,7 @@ import {
   PGN_129793
 } from '@canboat/ts-pgns'
 import { App, Plugin, Conversion } from '../types'
+import { angle0To2Pi } from '../angles'
 
 // A Signal K delta and a vessel's tree, as loose as Signal K has them
 type Delta = any
@@ -831,13 +832,9 @@ function generatePosition(
       status = 0
     }
 
-    if (cog > Math.PI * 2) {
-      cog = undefined
-    }
-
-    if (heading > Math.PI * 2) {
-      heading = undefined
-    }
+    // Past 2π is not available, as AIS sends it; below 0 wraps
+    cog = cog > Math.PI * 2 ? undefined : angle0To2Pi(cog)
+    heading = heading > Math.PI * 2 ? undefined : angle0To2Pi(heading)
 
     return new PGN_129038({
       messageId: 1,

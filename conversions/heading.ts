@@ -1,5 +1,6 @@
 import { PGN_127250, DirectionReference } from '@canboat/ts-pgns'
 import { App, Plugin, Conversion } from '../types'
+import { angle0To2Pi, anglePlusMinusPi } from '../angles'
 import { NAVIGATION_TIMEOUT } from '../timeouts'
 
 module.exports = (app: App, plugin: Plugin): Conversion => {
@@ -13,8 +14,8 @@ module.exports = (app: App, plugin: Plugin): Conversion => {
       return [
         new PGN_127250({
           sid: 87,
-          heading: heading,
-          variation: variation,
+          heading: angle0To2Pi(heading),
+          variation: anglePlusMinusPi(variation),
           reference: DirectionReference.Magnetic
         })
       ]

@@ -5,6 +5,7 @@ import {
   DirectionReference
 } from '@canboat/ts-pgns'
 import { App, Plugin, Conversion } from '../types'
+import { angle0To2Pi } from '../angles'
 
 // A person overboard raised in Signal K, sent as 127233 while it lasts. The
 // server's MOB (POST /signalk/v2/api/notifications/mob) raises it at
@@ -118,7 +119,7 @@ module.exports = (app: App, plugin: Plugin): Conversion => {
               }
             : {}),
           cogReference: cog !== undefined ? DirectionReference.True : undefined,
-          cog,
+          cog: angle0To2Pi(cog),
           sog,
           mmsiOfVesselOfOrigin: mmsi != null ? String(mmsi) : undefined!
         })

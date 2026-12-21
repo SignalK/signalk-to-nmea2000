@@ -333,6 +333,32 @@ module.exports = function (app: App, limiter: RateLimiter = rateLimiter()) {
       })
   }
 
+  // canboatjs refuses a number that is not finite, as it does one outside
+  // its field's range, and the whole PGN would be dropped. A NaN or Infinity
+  // that a calculation gave goes out as not available instead.
+  function withoutNonFinite(pgn: PGN): PGN {
+    const clean = (value: any): any => {
+      if (typeof value === 'number') {
+        return Number.isFinite(value) ? value : undefined
+      }
+      if (Array.isArray(value)) return value.map(clean)
+      // Plain objects only: a Buffer or Date goes as it is
+      const proto =
+        value !== null && typeof value === 'object'
+          ? Object.getPrototypeOf(value)
+          : undefined
+      if (proto === Object.prototype || proto === null)
+        return Object.fromEntries(
+          Object.entries(value).map(([key, v]) => [key, clean(v)])
+        )
+      return value
+    }
+    // A copy, of the same class: the conversion's PGN is left as it is
+    return Object.assign(Object.create(Object.getPrototypeOf(pgn)), pgn, {
+      fields: clean(pgn.fields)
+    })
+  }
+
   // The conversions give values in SI, as Signal K has them. Encode them
   // here with this plugin's own canboatjs (4 or later, which takes SI) and
   // send the frame as an Actisense line, which every NMEA 2000 connection
@@ -352,7 +378,7 @@ module.exports = function (app: App, limiter: RateLimiter = rateLimiter()) {
   ) {
     let line
     try {
-      line = pgnToActisenseSerialFormat(pgn)
+      line = pgnToActisenseSerialFormat(withoutNonFinite(pgn))
     } catch (err: any) {
       app.error(`cannot encode PGN ${pgn.pgn}: ${err.message}`)
       return

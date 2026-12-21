@@ -1,5 +1,6 @@
 import { PGN_129026 } from '@canboat/ts-pgns'
 import { App, Plugin, Conversion } from '../types'
+import { angle0To2Pi } from '../angles'
 import { NAVIGATION_TIMEOUT } from '../timeouts'
 
 module.exports = (app: App, plugin: Plugin): Conversion => {
@@ -15,7 +16,7 @@ module.exports = (app: App, plugin: Plugin): Conversion => {
         return [
           new PGN_129026({
             cogReference: 0,
-            cog: course,
+            cog: angle0To2Pi(course),
             sog: speed
           })
         ]
