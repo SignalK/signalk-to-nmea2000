@@ -1,5 +1,6 @@
 import { PGN_128000 } from '@canboat/ts-pgns'
 import { App, Plugin, Conversion } from '../types'
+import { anglePlusMinusPi } from '../angles'
 
 module.exports = (app: App, plugin: Plugin): Conversion => {
   return {
@@ -12,7 +13,7 @@ module.exports = (app: App, plugin: Plugin): Conversion => {
       try {
         return [
           new PGN_128000({
-            leewayAngle: leeway
+            leewayAngle: anglePlusMinusPi(leeway)
           })
         ]
       } catch (err) {

@@ -1,5 +1,6 @@
 import { PGN_130306 } from '@canboat/ts-pgns'
 import { App, Plugin, Conversion } from '../types'
+import { angle0To2Pi } from '../angles'
 import { NAVIGATION_TIMEOUT } from '../timeouts'
 
 module.exports = (app: App, plugin: Plugin): Conversion => {
@@ -13,7 +14,7 @@ module.exports = (app: App, plugin: Plugin): Conversion => {
         return [
           new PGN_130306({
             windSpeed: speed,
-            windAngle: angle < 0 ? angle + Math.PI * 2 : angle,
+            windAngle: angle0To2Pi(angle),
             reference: 3
           })
         ]
