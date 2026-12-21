@@ -61,7 +61,7 @@ function start(app: any, settings: object = {}) {
     app,
     {}
   )
-  const [timer, origin] = (
+  const [timer, origin, calcValues] = (
     conversion.conversions as (options: unknown) => Conversion[]
   )({ ROUTEWPSERVICE: { enabled: true, ...settings } })
   return {
@@ -76,7 +76,8 @@ function start(app: any, settings: object = {}) {
       })
     },
     origin,
-    timer
+    timer,
+    calcValues
   }
 }
 
@@ -293,6 +294,28 @@ describe('Route & WP Service 130066/130067', function () {
     const { app, state } = makeApp()
     const service = start(app)
     state.calcMethod = { value: 'Rhumbline' }
+    state.course = routeCourse()
+    const pgns = await service.tick()
+    assert.equal(pgns[0].fields['Navigation Method'], 'Rhumb Line')
+  })
+
+  it('sends the navigation method that comes as a v2 delta', async function () {
+    const { app, state } = makeApp()
+    const service = start(app)
+    // The server keeps v2 deltas out of the tree, so state.calcMethod stays
+    // unset
+    service.calcValues.callback!({
+      updates: [
+        {
+          values: [
+            {
+              path: 'navigation.course.calcValues.calcMethod',
+              value: 'Rhumbline'
+            }
+          ]
+        }
+      ]
+    })
     state.course = routeCourse()
     const pgns = await service.tick()
     assert.equal(pgns[0].fields['Navigation Method'], 'Rhumb Line')

@@ -117,6 +117,70 @@ describe('Raymarine navigation 130848/130918', function () {
     pgn.fields['Distance to Waypoint'].should.equal(1915751)
   })
 
+  it('sends 130848 with course values that come as v2 deltas', async function () {
+    const app: any = mockApp()
+    // The server keeps v2 deltas out of the tree
+    const tree = app.getSelfPath
+    app.getSelfPath = (key: string) =>
+      key === 'navigation.course.calcValues' ? undefined : tree(key)
+    const subs = subConversions(app)
+    const [timer] = subs
+    const latest = subs[subs.length - 1]
+
+    latest.callback({
+      updates: [
+        {
+          timestamp: new Date().toISOString(),
+          values: [
+            { path: 'navigation.course.calcValues.distance', value: 1000 },
+            { path: 'navigation.course.calcValues.bearingTrue', value: 0.1885 }
+          ]
+        }
+      ]
+    })
+    const messages = await timer.callback(app)
+
+    const [pgn] = parse(messages)
+    pgn.pgn.should.equal(130848)
+    pgn.fields['Distance to Waypoint'].should.equal(1000)
+  })
+
+  it('sends 130918 on the last leg with course values that come as v2 deltas', async function () {
+    const app: any = mockApp({
+      activeRoute: { href: 'mock', pointIndex: 11, pointTotal: 12 }
+    })
+    // The server keeps v2 deltas out of the tree
+    const tree = app.getSelfPath
+    app.getSelfPath = (key: string) =>
+      key === 'navigation.course.calcValues' ? undefined : tree(key)
+    const subs = subConversions(app)
+    const routeInfoTimer = subs[2]
+    const latest = subs[subs.length - 1]
+
+    latest.callback({
+      updates: [
+        {
+          timestamp: new Date().toISOString(),
+          values: [
+            { path: 'navigation.course.calcValues.distance', value: 1000 },
+            { path: 'navigation.course.calcValues.bearingTrue', value: 0.1885 }
+          ]
+        }
+      ]
+    })
+    const messages = await routeInfoTimer.callback(app)
+
+    const [pgn] = parse(messages)
+    pgn.pgn.should.equal(130918)
+    pgn.fields['Current Waypoint Name'].should.equal('Waypoint 12')
+    chai
+      .expect(pgn.fields['Distance, Position to Next Waypoint'])
+      .to.equal(1000)
+    chai
+      .expect(pgn.fields['Bearing, Position to Next Waypoint, True'])
+      .to.equal(0.1885)
+  })
+
   it('sends 130918 at once on an actual course change', async function () {
     const app = mockApp()
     const subs = subConversions(app)

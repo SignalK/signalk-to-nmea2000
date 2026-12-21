@@ -10,6 +10,7 @@ import { Type } from 'typebox'
 import { App, Plugin, Conversion } from '../types'
 import { type PluginOptions, settingsOf } from '../schema'
 import { routeId } from '../routeId'
+import { CALC_VALUES, CalcValues, latestCalcValues } from '../calcValues'
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { courseOrigin } = require('../nmea2000Source')
 
@@ -71,8 +72,11 @@ function shortName(name: unknown): string | undefined {
   return result
 }
 
-function navigationMethodOf(app: App): WpNavigationMethod | undefined {
-  const node = app.getSelfPath('navigation.course.calcValues.calcMethod')
+function navigationMethodOf(
+  app: App,
+  latest: CalcValues
+): WpNavigationMethod | undefined {
+  const node = latest.calcMethod ?? app.getSelfPath(`${CALC_VALUES}.calcMethod`)
   const method = node instanceof Object && 'value' in node ? node.value : node
   return method === 'GreatCircle'
     ? WpNavigationMethod.GreatCircle
@@ -86,11 +90,12 @@ function navigationMethodOf(app: App): WpNavigationMethod | undefined {
 // one while it was read: the next tick tries again.
 async function activeCourse(
   app: App,
-  routeName: string
+  routeName: string,
+  latest: CalcValues = {}
 ): Promise<Course | null | undefined> {
   const course = await app.courseApi.getCourse()
   if (!course?.nextPoint?.position) return null
-  const navigationMethod = navigationMethodOf(app)
+  const navigationMethod = navigationMethodOf(app, latest)
 
   if (!course.activeRoute?.href) {
     // A single destination is waypoint 1, as in 129284 and 129285; the
@@ -217,6 +222,7 @@ module.exports = (app: App, plugin: Plugin): Conversion => ({
       RouteWpServiceSettings
     )
     const origin = courseOrigin(app, settings?.allowNmea2000Sources)
+    const calcValues = latestCalcValues()
     // What was sent last, kept per start of the plugin, so that a restart
     // sends the course again
     let lastSent: unknown
@@ -241,7 +247,8 @@ module.exports = (app: App, plugin: Plugin): Conversion => ({
           try {
             course = await activeCourse(
               app,
-              settings?.routeName ?? ROUTE_NAME_DEFAULT
+              settings?.routeName ?? ROUTE_NAME_DEFAULT,
+              calcValues.values
             )
           } catch (err) {
             // Tried again on the next tick
@@ -332,7 +339,8 @@ module.exports = (app: App, plugin: Plugin): Conversion => ({
           if (origin.withheld()) lastSent = undefined
           return result
         }
-      }
+      },
+      calcValues.conversion
     ]
   }
 })
