@@ -1,5 +1,6 @@
 import { PGN_127257 } from '@canboat/ts-pgns'
 import { App, Plugin, Conversion } from '../types'
+import { anglePlusMinusPi } from '../angles'
 
 // No SID: a fixed one would tie every message to the same moment, so it
 // goes out as not available
@@ -16,9 +17,9 @@ module.exports = (app: App, plugin: Plugin): Conversion => {
     }): PGN_127257[] => {
       return [
         new PGN_127257({
-          pitch: attitude.pitch,
-          yaw: attitude.yaw,
-          roll: attitude.roll
+          pitch: anglePlusMinusPi(attitude.pitch),
+          yaw: anglePlusMinusPi(attitude.yaw),
+          roll: anglePlusMinusPi(attitude.roll)
         })
       ]
     },

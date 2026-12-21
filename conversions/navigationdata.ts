@@ -13,6 +13,7 @@ import {
 } from '@canboat/ts-pgns'
 import type { PluginOptions } from '../schema'
 import { App, Plugin, Conversion } from '../types'
+import { angle0To2Pi, anglePlusMinusPi } from '../angles'
 import { withPriority } from '../pgn'
 import { routeId } from '../routeId'
 import { CalcValues, calcValuesOf, latestCalcValues } from '../calcValues'
@@ -208,6 +209,9 @@ async function navigationData(
       dateObj.getUTCSeconds() +
       secondsToGo) %
     86400
+  // A closing velocity near 0 puts the ETA past what the date field holds
+  // (65532 days since 1970), and the PGN would not encode
+  const hasEta = WCV > 0 && Number.isFinite(secondsToGo) && etaDate <= 65532
 
   // A single destination is waypoint 1 of the two-point route sent in 129285
   const waypointId =
@@ -226,11 +230,11 @@ async function navigationData(
       arrivalCircleEntered: isRaised(ace) ? YesNo.Yes : YesNo.No,
       calculationType:
         calcMethod == null ? undefined : calcMethod == 'GreatCircle' ? 0 : 1,
-      etaTime: WCV > 0 ? etaTime : undefined,
+      etaTime: hasEta ? etaTime : undefined,
       // Days since 1970, which the encoder takes for a date
-      etaDate: WCV > 0 ? (etaDate as unknown as string) : undefined,
-      bearingOriginToDestinationWaypoint: bearingOriginToDest,
-      bearingPositionToDestinationWaypoint: bearingToDest,
+      etaDate: hasEta ? (etaDate as unknown as string) : undefined,
+      bearingOriginToDestinationWaypoint: angle0To2Pi(bearingOriginToDest),
+      bearingPositionToDestinationWaypoint: angle0To2Pi(bearingToDest),
       originWaypointNumber: undefined,
       destinationWaypointNumber: waypointId,
       destinationLatitude: course.nextPoint.position.latitude,
@@ -270,7 +274,7 @@ module.exports = (app: App, plugin: Plugin): Conversion[] => {
             source: formattedSource as MagneticVariation,
             // Days since 1970, which the encoder takes for a date
             ageOfService: ageOfServiceDays as unknown as string,
-            variation: variation
+            variation: anglePlusMinusPi(variation)
           })
         ]
       },

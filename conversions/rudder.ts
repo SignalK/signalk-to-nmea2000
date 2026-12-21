@@ -1,6 +1,7 @@
 import { PGN_127245 } from '@canboat/ts-pgns'
 import { Type } from 'typebox'
 import { App, Plugin, Conversion } from '../types'
+import { anglePlusMinusPi } from '../angles'
 import { type PluginOptions, settingsOf } from '../schema'
 
 // The rudder angle as reported by a rudder angle sensor. Signal K has no
@@ -41,7 +42,7 @@ module.exports = (app: App, plugin: Plugin): Conversion => {
             return [
               new PGN_127245({
                 instance,
-                position: angle
+                position: anglePlusMinusPi(angle)
               })
             ]
           },

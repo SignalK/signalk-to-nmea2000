@@ -8,6 +8,7 @@ import {
 import type { PluginOptions } from '../schema'
 import { App, Plugin, Conversion } from '../types'
 import { CalcValues, calcValuesOf, latestCalcValues } from '../calcValues'
+import { angle0To2Pi } from '../angles'
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { courseOrigin } = require('../nmea2000Source')
 
@@ -84,13 +85,11 @@ async function raymarineRouteWP(
         sid: sid130848,
         waypointName: waypointName,
         waypointSequence: waypointId.toString().padStart(4, '0'),
-        bearingToWaypointTrue: freshValue(
-          calcValues.bearingTrue,
-          raymarineCalcValueTimeout
+        bearingToWaypointTrue: angle0To2Pi(
+          freshValue(calcValues.bearingTrue, raymarineCalcValueTimeout)
         ),
-        bearingToWaypointMagnetic: freshValue(
-          calcValues.bearingMagnetic,
-          raymarineCalcValueTimeout
+        bearingToWaypointMagnetic: angle0To2Pi(
+          freshValue(calcValues.bearingMagnetic, raymarineCalcValueTimeout)
         ),
         distanceToWaypoint: distance
       },
@@ -194,8 +193,9 @@ async function raymarineRouteInfo(
         nextWaypointSequence: nextWaypointId,
         nextWaypointName: nextWaypointName,
         unknown: unknownFlags,
-        bearingCurrentWaypointToNextWaypointTrue: bearingCurrentToNext,
-        bearingPositionToNextWaypointTrue: bearingPositionToNext,
+        bearingCurrentWaypointToNextWaypointTrue:
+          angle0To2Pi(bearingCurrentToNext),
+        bearingPositionToNextWaypointTrue: angle0To2Pi(bearingPositionToNext),
         distancePositionToNextWaypoint: distancePositionToNext
       },
       255
