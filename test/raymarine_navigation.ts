@@ -327,13 +327,13 @@ describe('Raymarine navigation with the Resend option', function () {
       sent.should.have.length(1)
       sent[0].distance.should.equal(1000)
 
-      // The timer sends the newer distance; the course change's is not
-      // repeated
+      // The timer keeps sending the newer distance; the course change's
+      // is not repeated
       send(app, courseValues(900))
       const updatedAt = Date.now()
       await clock.tickAsync(3000)
       const after = sent.filter((s) => s.at > updatedAt)
-      after.should.not.be.empty
+      after.length.should.be.greaterThan(1)
       after.forEach((s) => s.distance.should.equal(900))
 
       // Values that stop coming expire, and nothing repeats them. The timer
