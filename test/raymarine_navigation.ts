@@ -244,3 +244,107 @@ describe('Raymarine navigation 130848/130918', function () {
     chai.expect(messages).to.equal(null)
   })
 })
+
+describe('Raymarine navigation with the Resend option', function () {
+  const sinon = require('sinon')
+  const _ = require('lodash')
+  const Sk2n2K = require('../dist')
+  const Server = require('signalk-server/dist/')
+  let clock: any
+
+  beforeEach(function () {
+    clock = sinon.useFakeTimers({
+      toFake: [
+        'Date',
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval'
+      ]
+    })
+  })
+
+  afterEach(function () {
+    clock.restore()
+  })
+
+  const send = (app: any, values: Record<string, unknown>) =>
+    app.handleMessage('testInput', {
+      updates: [
+        {
+          values: Object.entries(values).map(([path, value]) => ({
+            path,
+            value
+          }))
+        }
+      ]
+    })
+
+  // A resent course change would repeat its distance and bearing after they
+  // have expired, between the timer's fresh ones
+  ;[130848, 130918].forEach((pgnNumber) => {
+    it(`leaves repeating the course change ${pgnNumber} to its timer, not the resend option`, async function () {
+      const app = new Server().app
+      app.providerStatistics = []
+      app.debug = () => {}
+      app.getSelfPath = (aPath: string) => _.get(app.signalk.self, aPath)
+      app.courseApi = {
+        getCourse: async () => ({
+          nextPoint: app.getSelfPath('navigation.course.nextPoint')?.value
+        })
+      }
+      const sent: { at: number; distance: number }[] = []
+      app.on('nmea2000out', (line: string) => {
+        const pgn: any = parser.parseString(line)
+        if (pgn.pgn === pgnNumber)
+          sent.push({
+            at: Date.now(),
+            distance:
+              pgn.fields['Distance to Waypoint'] ??
+              pgn.fields['Distance, Position to Next Waypoint']
+          })
+      })
+
+      const sk2n2k = new Sk2n2K(app)
+      sk2n2k.start({
+        RAYMARINENAV: { enabled: true, resend: 0.1, resendTime: 30 }
+      })
+      // The fake clock starts at 0, which counts as just after a course change
+      await clock.tickAsync(5000)
+      const courseValues = (distance: number) => ({
+        'navigation.course.calcValues.distance': distance,
+        'navigation.course.calcValues.bearingTrue': 1.23,
+        'navigation.course.calcValues.bearingMagnetic': 1.3
+      })
+      send(app, courseValues(1000))
+      send(app, {
+        'navigation.course.nextPoint': {
+          type: 'Location',
+          position: { latitude: 26.517348, longitude: -78.635903 }
+        }
+      })
+      await clock.tickAsync(20)
+      sent.should.have.length(1)
+      sent[0].distance.should.equal(1000)
+
+      // The timer sends the newer distance; the course change's is not
+      // repeated
+      send(app, courseValues(900))
+      const updatedAt = Date.now()
+      await clock.tickAsync(3000)
+      const after = sent.filter((s) => s.at > updatedAt)
+      after.should.not.be.empty
+      after.forEach((s) => s.distance.should.equal(900))
+
+      // Values that stop coming expire, and nothing repeats them. The timer
+      // still sends 130918, without them.
+      await clock.tickAsync(12000)
+      const expiredAt = Date.now()
+      await clock.tickAsync(20000)
+      sent
+        .filter((s) => s.at > expiredAt && s.distance != null)
+        .should.deep.equal([])
+      sk2n2k.stop()
+    })
+  })
+})

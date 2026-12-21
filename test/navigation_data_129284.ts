@@ -181,10 +181,11 @@ describe('Navigation data 129284', function () {
 
     // The timer sends the newer distance; the course change's is not repeated
     send(app, courseValues(900))
+    const updatedAt = Date.now()
     await clock.tickAsync(3000)
-    const newer = sent.findIndex((s) => s.distance === 900)
-    newer.should.be.greaterThan(0)
-    sent.slice(newer).forEach((s) => s.distance.should.equal(900))
+    const after = sent.filter((s) => s.at > updatedAt)
+    after.should.not.be.empty
+    after.forEach((s) => s.distance.should.equal(900))
 
     // Values that stop coming expire, and nothing repeats them
     await clock.tickAsync(12000)

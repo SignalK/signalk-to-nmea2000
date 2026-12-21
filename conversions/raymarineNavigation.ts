@@ -344,6 +344,10 @@ module.exports = (app: App, plugin: Plugin): Conversion[] => {
           {
             keys: courseKeys,
             withheld: origin.withheld,
+            // The timer repeats it with fresh values: resending what a course
+            // change gave would repeat its distance and bearing after they
+            // have expired, between the timer's
+            stateful: true,
             callback: onCourseChange(sendRouteWP),
             tests: [
               {
@@ -452,6 +456,10 @@ module.exports = (app: App, plugin: Plugin): Conversion[] => {
           {
             keys: courseKeys,
             withheld: origin.withheld,
+            // The timer repeats it with fresh values: resending what a course
+            // change gave would repeat its distance and bearing after they
+            // have expired, between the timer's
+            stateful: true,
             callback: onCourseChange(sendRouteInfo),
             tests: [
               {
