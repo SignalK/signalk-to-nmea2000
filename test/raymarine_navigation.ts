@@ -293,7 +293,7 @@ describe('Raymarine navigation with the Resend option', function () {
           nextPoint: app.getSelfPath('navigation.course.nextPoint')?.value
         })
       }
-      const sent: { at: number; distance: number }[] = []
+      const sent: { at: number; distance: number; bearing: number }[] = []
       app.on('nmea2000out', (line: string) => {
         const pgn: any = parser.parseString(line)
         if (pgn.pgn === pgnNumber)
@@ -301,7 +301,10 @@ describe('Raymarine navigation with the Resend option', function () {
             at: Date.now(),
             distance:
               pgn.fields['Distance to Waypoint'] ??
-              pgn.fields['Distance, Position to Next Waypoint']
+              pgn.fields['Distance, Position to Next Waypoint'],
+            bearing:
+              pgn.fields['Bearing to Waypoint, True'] ??
+              pgn.fields['Bearing, Position to Next Waypoint, True']
           })
       })
 
@@ -311,12 +314,13 @@ describe('Raymarine navigation with the Resend option', function () {
       })
       // The fake clock starts at 0, which counts as just after a course change
       await clock.tickAsync(5000)
-      const courseValues = (distance: number) => ({
+      // Each phase has its own bearing, so a stale one can be told apart
+      const courseValues = (distance: number, bearingTrue: number) => ({
         'navigation.course.calcValues.distance': distance,
-        'navigation.course.calcValues.bearingTrue': 1.23,
-        'navigation.course.calcValues.bearingMagnetic': 1.3
+        'navigation.course.calcValues.bearingTrue': bearingTrue,
+        'navigation.course.calcValues.bearingMagnetic': bearingTrue + 0.07
       })
-      send(app, courseValues(1000))
+      send(app, courseValues(1000, 1.23))
       send(app, {
         'navigation.course.nextPoint': {
           type: 'Location',
@@ -326,22 +330,28 @@ describe('Raymarine navigation with the Resend option', function () {
       await clock.tickAsync(20)
       sent.should.have.length(1)
       sent[0].distance.should.equal(1000)
+      sent[0].bearing.should.be.closeTo(1.23, 0.001)
 
-      // The timer keeps sending the newer distance; the course change's
-      // is not repeated
-      send(app, courseValues(900))
+      // The timer keeps sending the newer distance and bearing; the course
+      // change's are not repeated
+      send(app, courseValues(900, 2.34))
       const updatedAt = Date.now()
       await clock.tickAsync(3000)
       const after = sent.filter((s) => s.at > updatedAt)
       after.length.should.be.greaterThan(1)
-      after.forEach((s) => s.distance.should.equal(900))
+      after.forEach((s) => {
+        s.distance.should.equal(900)
+        s.bearing.should.be.closeTo(2.34, 0.001)
+      })
 
       // Values that stop coming expire, and nothing repeats them
       await clock.tickAsync(12000)
       const expiredAt = Date.now()
       await clock.tickAsync(20000)
       const afterExpiry = sent.filter((s) => s.at > expiredAt)
-      afterExpiry.filter((s) => s.distance != null).should.deep.equal([])
+      afterExpiry
+        .filter((s) => s.distance != null || s.bearing != null)
+        .should.deep.equal([])
       // Deliberate: 130918 keeps going out without them, unlike 130848. Its
       // waypoint names, sequence numbers and last-leg flag come from the
       // Course API and are still valid.
