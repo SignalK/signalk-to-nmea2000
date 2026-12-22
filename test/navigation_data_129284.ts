@@ -135,6 +135,66 @@ describe('Navigation data 129284', function () {
     navigationData().length.should.equal(count)
     sk2n2k.stop()
   })
+
+  it('leaves repeating the course change 129284 to its timer, not the resend option', async function () {
+    const app = new Server().app
+    app.providerStatistics = []
+    app.debug = () => {}
+    app.getSelfPath = (aPath: string) => _.get(app.signalk.self, aPath)
+    app.courseApi = {
+      getCourse: async () => ({
+        nextPoint: app.getSelfPath('navigation.course.nextPoint')?.value
+      })
+    }
+    const sent: { at: number; distance: number }[] = []
+    const parser = new FromPgn({ useCamel: false })
+    app.on('nmea2000out', (line: string) => {
+      const pgn: any = parser.parseString(line)
+      if (pgn.pgn === 129284)
+        sent.push({
+          at: Date.now(),
+          distance: pgn.fields['Distance to Waypoint']
+        })
+    })
+
+    const sk2n2k = new Sk2n2K(app)
+    sk2n2k.start({
+      navigationdata: { enabled: true, resend: 0.1, resendTime: 30 }
+    })
+    // The fake clock starts at 0, which counts as just after a course change
+    await clock.tickAsync(5000)
+    const courseValues = (distance: number) => ({
+      'navigation.course.calcValues.distance': distance,
+      'navigation.course.calcValues.bearingTrue': 1.23,
+      'navigation.course.calcValues.velocityMadeGood': 4
+    })
+    send(app, courseValues(1000))
+    send(app, {
+      'navigation.course.nextPoint': {
+        type: 'Location',
+        position: { latitude: 32.0631296, longitude: -75.487264 }
+      }
+    })
+    await clock.tickAsync(20)
+    sent.should.have.length(1)
+    sent[0].distance.should.equal(1000)
+
+    // The timer keeps sending the newer distance; the course change's is not
+    // repeated
+    send(app, courseValues(900))
+    const updatedAt = Date.now()
+    await clock.tickAsync(3000)
+    const after = sent.filter((s) => s.at > updatedAt)
+    after.length.should.be.greaterThan(1)
+    after.forEach((s) => s.distance.should.equal(900))
+
+    // Values that stop coming expire, and nothing repeats them
+    await clock.tickAsync(12000)
+    const expiredAt = Date.now()
+    await clock.tickAsync(20000)
+    sent.filter((s) => s.at > expiredAt).should.deep.equal([])
+    sk2n2k.stop()
+  })
 })
 
 // Output is emitted from promise callbacks

@@ -671,6 +671,10 @@ module.exports = (app: App, plugin: Plugin): Conversion[] => {
               'navigation.course.previousPoint'
             ],
             withheld: origin.withheld,
+            // The timer above repeats 129284 with fresh values: resending what
+            // a course change gave would repeat its distance and ETA after
+            // they have expired, between the timer's
+            stateful: true,
             callback: (
               activeRoute: unknown,
               nextPoint: unknown,
