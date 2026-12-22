@@ -336,14 +336,17 @@ describe('Raymarine navigation with the Resend option', function () {
       after.length.should.be.greaterThan(1)
       after.forEach((s) => s.distance.should.equal(900))
 
-      // Values that stop coming expire, and nothing repeats them. The timer
-      // still sends 130918, without them.
+      // Values that stop coming expire, and nothing repeats them
       await clock.tickAsync(12000)
       const expiredAt = Date.now()
       await clock.tickAsync(20000)
-      sent
-        .filter((s) => s.at > expiredAt && s.distance != null)
-        .should.deep.equal([])
+      const afterExpiry = sent.filter((s) => s.at > expiredAt)
+      afterExpiry.filter((s) => s.distance != null).should.deep.equal([])
+      // Deliberate: 130918 keeps going out without them, unlike 130848. Its
+      // waypoint names, sequence numbers and last-leg flag come from the
+      // Course API and are still valid.
+      if (pgnNumber === 130918) afterExpiry.should.not.be.empty
+      else afterExpiry.should.deep.equal([])
       sk2n2k.stop()
     })
   })
